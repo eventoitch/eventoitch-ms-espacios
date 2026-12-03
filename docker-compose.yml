@@ -1,0 +1,16 @@
+services:
+  ms-espacios:
+    image: ms-espacios:local
+    ports:
+        - "127.0.0.1:8085:8085"
+    env_file:
+        - .env
+    environment:
+        EUREKA_CLIENT_ENABLED: "false"
+        ESPACIOS_FOTOS_DIRECTORIO: /data/fotos
+    volumes:
+        - type: bind
+          source: "C:/EventoITCH/espacios"
+          target: /data/fotos
+          bind:
+              create_host_path: false
