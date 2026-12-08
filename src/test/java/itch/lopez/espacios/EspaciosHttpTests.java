@@ -23,6 +23,7 @@ class EspaciosHttpTests {
         var b = HttpRequest.newBuilder(URI.create("http://localhost:"
                 + environment.getRequiredProperty("local.server.port") + ruta));
         b.header("Content-Type", "application/json");
+        b.header("Authorization", Tokens.bearer("ADMINISTRADOR", 1));
         b.method(metodo, json == null ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(json));
         return cliente.send(b.build(), HttpResponse.BodyHandlers.ofString());
@@ -59,7 +60,7 @@ class EspaciosHttpTests {
         assertEquals(409, enviar("POST", "/api/espacios", datos).statusCode());
         assertEquals(409, enviar("DELETE", "/api/tipos-espacio/" + idTipo, null).statusCode());
         assertEquals(200, enviar("PUT", "/api/espacios/" + idEspacio, datos).statusCode());
-        assertEquals(204, enviar("DELETE", "/api/espacios/" + idEspacio, null).statusCode());
+        assertEquals(200, enviar("DELETE", "/api/espacios/" + idEspacio, null).statusCode());
         assertTrue(enviar("GET", "/api/espacios/estatus/0", null).body().contains("Sala HTTP norte"));
         assertEquals(404, enviar("GET", "/api/espacios/" + idEspacio, null).statusCode());
         assertEquals(idEspacio, id(enviar("POST", "/api/espacios", datos)));
@@ -69,15 +70,38 @@ class EspaciosHttpTests {
         String cierre = "\r\n--" + boundary + "--\r\n";
         var uri = URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port")
                 + "/api/espacios/" + idEspacio + "/foto");
-        var pequeno = HttpRequest.newBuilder(uri).header("Content-Type", "multipart/form-data; boundary=" + boundary)
+        var pequeno = HttpRequest.newBuilder(uri).header("Authorization", Tokens.bearer("ADMINISTRADOR", 1)).header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofString(cabecera + "hola" + cierre)).build();
         var formato = cliente.send(pequeno, HttpResponse.BodyHandlers.ofString());
         assertEquals(415, formato.statusCode()); assertTrue(formato.body().contains("JPG o PNG"));
-        var grande = HttpRequest.newBuilder(uri).header("Content-Type", "multipart/form-data; boundary=" + boundary)
+        var grande = HttpRequest.newBuilder(uri).header("Authorization", Tokens.bearer("ADMINISTRADOR", 1)).header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(cabecera),
                         HttpRequest.BodyPublishers.ofByteArray(new byte[5 * 1024 * 1024 + 100]),
                         HttpRequest.BodyPublishers.ofString(cierre))).build();
         var tamano = cliente.send(grande, HttpResponse.BodyHandlers.ofString());
         assertEquals(413, tamano.statusCode()); assertTrue(tamano.body().contains("5 MB"), tamano.body());
+    }
+
+    private int estado(String metodo, String ruta, String autorizacion) throws Exception {
+        var b = HttpRequest.newBuilder(URI.create("http://localhost:"
+                + environment.getRequiredProperty("local.server.port") + ruta))
+                .header("Content-Type", "application/json")
+                .method(metodo, HttpRequest.BodyPublishers.ofString("{}"));
+        if (autorizacion != null) b.header("Authorization", autorizacion);
+        return cliente.send(b.build(), HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+    @Test void lecturaPublicaYEscriturasSoloAdministrador() throws Exception {
+        assertEquals(200, estado("GET", "/api/espacios", null));
+        assertEquals(200, estado("GET", "/api/espacios/disponibles", null));
+        for (String base : new String[] {"/api/espacios", "/api/tipos-espacio", "/api/estados-espacio"}) {
+            for (String[] escritura : new String[][] {{"POST", base}, {"PUT", base + "/1"}, {"DELETE", base + "/1"}}) {
+                assertEquals(401, estado(escritura[0], escritura[1], null), escritura[1]);
+                assertEquals(403, estado(escritura[0], escritura[1], Tokens.bearer("ORGANIZADOR", 2)), escritura[1]);
+            }
+        }
+        assertEquals(403, estado("POST", "/api/espacios/1/foto", Tokens.bearer("ESTUDIANTE", 3)));
+        assertEquals(401, estado("GET", "/api/tipos-espacio", null));
+        assertEquals(200, estado("GET", "/api/tipos-espacio", Tokens.bearer("ESTUDIANTE", 3)));
     }
 }
